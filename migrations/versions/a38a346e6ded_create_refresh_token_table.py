@@ -1,13 +1,13 @@
 """Create refresh_token table
 
 Revision ID: a38a346e6ded
-Revises: 
+Revises:
 Create Date: 2020-03-15 19:26:18.544300
 
 """
+
 from alembic import op
 import sqlalchemy as sa
-
 
 # revision identifiers, used by Alembic.
 revision = "a38a346e6ded"

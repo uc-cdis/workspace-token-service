@@ -4,7 +4,6 @@ import traceback
 from ..auth import authenticate
 from ..tokens import get_access_token
 
-
 blueprint = flask.Blueprint("token", __name__)
 
 blueprint.route("")

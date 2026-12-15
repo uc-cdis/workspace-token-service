@@ -8,7 +8,6 @@ from ..auth import authenticate
 from ..models import db, RefreshToken
 from ..tokens import async_get_access_token
 
-
 blueprint = flask.Blueprint("aggregate", __name__)
 
 
@@ -84,9 +83,11 @@ async def get_aggregate_response(endpoint):
             ]
         )
         request_info = [
-            (commons, endpoint, {"Authorization": f"Bearer {access_token}"})
-            if access_token
-            else (commons, endpoint, {})
+            (
+                (commons, endpoint, {"Authorization": f"Bearer {access_token}"})
+                if access_token
+                else (commons, endpoint, {})
+            )
             for commons, access_token in access_tokens
         ]
     else:

@@ -7,7 +7,6 @@ from sqlalchemy.engine.url import URL
 from wts.models import db
 from wts.utils import get_config_var
 
-
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
