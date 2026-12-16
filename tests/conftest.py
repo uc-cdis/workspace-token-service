@@ -1,10 +1,8 @@
 from alembic.config import main as alembic_main
 from cryptography.fernet import Fernet
 import flask
-import httpx
 import httpx2
 import jwt
-import mock
 import pytest
 import os
 from sqlalchemy.exc import SQLAlchemyError
@@ -252,15 +250,58 @@ def default_refresh_tokens(default_refresh_tokens_json, db_session):
 
 
 @pytest.fixture(scope="function")
+def httpx2_mock(monkeypatch):
+    """Route all httpx2 requests (sync and async) to a mock router."""
+
+    class HTTPMock:
+        """Minimal router for mocking httpx2 requests. Later routes take precedence."""
+
+        def __init__(self):
+            self.routes = []
+
+        def add(self, method, url, response=None, side_effect=None):
+            """Register a route returning `response` or the result of `side_effect`."""
+            self.routes.append((method.upper(), url, response, side_effect))
+
+        def handler(self, request):
+            """Return the response of the latest route matching `request`."""
+            url = str(request.url.copy_with(query=None))
+            # later routes override earlier ones to allow overriding an existing route
+            # (eg a route previously registered by `mock_requests`)
+            for method, route_url, response, side_effect in reversed(self.routes):
+                if request.method == method and url == route_url:
+                    return side_effect(request) if side_effect else response
+            raise httpx2.ConnectError(
+                f"not mocked: {request.method} {url}", request=request
+            )
+
+    router = HTTPMock()
+    transport = httpx2.MockTransport(router.handler)
+
+    class MockedAsyncClient(httpx2.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **{**kwargs, "transport": transport})
+
+    def mocked_request(method):
+        def request(url, **kwargs):
+            with httpx2.Client(transport=transport) as client:
+                return getattr(client, method)(url, **kwargs)
+
+        return request
+
+    monkeypatch.setattr(httpx2, "AsyncClient", MockedAsyncClient)
+    monkeypatch.setattr(httpx2, "get", mocked_request("get"))
+    monkeypatch.setattr(httpx2, "post", mocked_request("post"))
+    return router
+
+
+@pytest.fixture(scope="function")
 def mock_requests(
     app,
-    respx_mock,
+    httpx2_mock,
     refresh_tokens_json,
-    request,
-    client,
     default_kid,
     rsa_public_key,
-    monkeypatch,
 ):
     """
     Mock GET requests for:
@@ -283,7 +324,7 @@ def mock_requests(
             request_data = urllib.parse.parse_qs(request.content.decode())
             assert "refresh_token" in request_data
             refresh_token = request_data["refresh_token"][0]
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"access_token": f"access_token_for_{refresh_token}"}
             )
 
@@ -310,7 +351,7 @@ def mock_requests(
                     "is_admin": True,
                     "role": "admin",
                 }
-            return httpx.Response(200, json=data)
+            return httpx2.Response(200, json=data)
 
         def get_arborist_authz_side_effect(request):
             access_token = (
@@ -323,47 +364,56 @@ def mock_requests(
                 response_data[access_token_to_authz_resource[access_token]] = [
                     {"method": "read", "service": "*"}
                 ]
-            return httpx.Response(200, json=response_data)
+            return httpx2.Response(200, json=response_data)
 
-        def create_mocks_for_user(app, respx_mock):
+        def create_mocks_for_user(app, httpx2_mock):
             for idp_config in app.config["OIDC"].values():
                 fence_url = idp_config["api_base_url"].rstrip("/")
 
                 # mock getting tokens
-                respx_mock.post(f"{fence_url}/oauth2/token").mock(
-                    side_effect=post_fence_token_side_effect
+                httpx2_mock.add(
+                    "POST",
+                    f"{fence_url}/oauth2/token",
+                    side_effect=post_fence_token_side_effect,
                 )
-                respx_mock.post(
-                    "https://external.data.repository/auth/realms/xyz/protocol/openid-connect/token"
-                ).mock(side_effect=post_fence_token_side_effect)
+                httpx2_mock.add(
+                    "POST",
+                    "https://external.data.repository/auth/realms/xyz/protocol/openid-connect/token",
+                    side_effect=post_fence_token_side_effect,
+                )
 
                 # mock userinfo endpoint
-                respx_mock.get(f"{fence_url}/user").mock(
-                    side_effect=get_fence_user_side_effect
+                httpx2_mock.add(
+                    "GET",
+                    f"{fence_url}/user",
+                    side_effect=get_fence_user_side_effect,
                 )
-                respx_mock.get("https://external.data.repository/user/user").mock(
-                    side_effect=get_fence_user_side_effect
+                httpx2_mock.add(
+                    "GET",
+                    "https://external.data.repository/user/user",
+                    side_effect=get_fence_user_side_effect,
                 )
 
                 commons_base_url = f'https://{idp_config["commons_hostname"]}'
                 authz_mapping_url = f"{commons_base_url}/authz/mapping"
-                respx_mock.get(authz_mapping_url).mock(
-                    side_effect=get_arborist_authz_side_effect
+                httpx2_mock.add(
+                    "GET",
+                    authz_mapping_url,
+                    side_effect=get_arborist_authz_side_effect,
                 )
 
-        create_mocks_for_user(app, respx_mock)
+        create_mocks_for_user(app, httpx2_mock)
 
         default_fence_url = app.config["OIDC"]["default"]["api_base_url"].rstrip("/")
 
-        # authutils >= 9 fetches keys with httpx2, which respx can't intercept
-        def get_jwt_keys(url, **kwargs):
-            if url != f"{default_fence_url}/jwt/keys":
-                raise httpx2.ConnectError(f"not mocked: {url}")
-            return mock.MagicMock(
-                json=lambda: {"keys": [[default_kid, rsa_public_key]]}
-            )
-
-        monkeypatch.setattr("httpx2.get", get_jwt_keys)
+        # authutils >= 9 fetches keys with httpx2.get
+        httpx2_mock.add(
+            "GET",
+            f"{default_fence_url}/jwt/keys",
+            response=httpx2.Response(
+                200, json={"keys": [[default_kid, rsa_public_key]]}
+            ),
+        )
 
     return do_patch
 

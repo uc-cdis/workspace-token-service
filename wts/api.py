@@ -16,7 +16,6 @@ from .version_data import VERSION, COMMIT
 
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-
 app = Flask(__name__)
 app.logger = get_logger(__name__, log_level="info")
 
@@ -46,10 +45,10 @@ def load_settings(app):
     if postgres_creds:
         with open(postgres_creds, "r") as f:
             creds = json.load(f)
-            app.config[
-                "SQLALCHEMY_DATABASE_URI"
-            ] = "postgresql://{db_username}:{db_password}@{db_host}:5432/{db_database}".format(
-                **creds
+            app.config["SQLALCHEMY_DATABASE_URI"] = (
+                "postgresql://{db_username}:{db_password}@{db_host}:5432/{db_database}".format(
+                    **creds
+                )
             )
     else:
         app.config["SQLALCHEMY_DATABASE_URI"] = get_var("SQLALCHEMY_DATABASE_URI")

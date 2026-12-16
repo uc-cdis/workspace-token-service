@@ -6,7 +6,6 @@ from authutils.user import current_user
 from ..models import db, RefreshToken
 from ..utils import get_config_var, get_oauth_client
 
-
 blueprint = flask.Blueprint("external_oidc", __name__)
 
 blueprint.route("")

@@ -1,4 +1,4 @@
-import httpx
+import httpx2
 import json
 import os
 import uuid
@@ -96,14 +96,14 @@ def test_aggregate_user_user_endpoint_with_absent_filter(
 
 
 def test_aggregate_endpoint_when_one_linked_commons_returns_500(
-    app, client, persisted_refresh_tokens, auth_header, respx_mock
+    app, client, persisted_refresh_tokens, auth_header, httpx2_mock
 ):
     """
     Test aggregate endpoint when one linked commons returns a 500.
     Expect that WTS still returns a 200.
     """
     idp_a_fence_url = app.config["OIDC"]["idp_a"]["api_base_url"].rstrip("/")
-    respx_mock.get(f"{idp_a_fence_url}/user").mock(return_value=httpx.Response(500))
+    httpx2_mock.add("GET", f"{idp_a_fence_url}/user", response=httpx2.Response(500))
     res = client.get("/aggregate/user/user", headers=auth_header)
     assert res.status_code == 200
     assert len(res.json) == get_number_of_configured_idps()
@@ -120,7 +120,7 @@ def test_aggregate_endpoint_when_one_linked_commons_returns_500(
 
 
 def test_aggregate_endpoint_with_anonymous_request(
-    app, client, persisted_refresh_tokens, respx_mock
+    app, client, persisted_refresh_tokens, httpx2_mock
 ):
     """
     Test aggregate endpoint when making an anonymous request. Expect
@@ -128,10 +128,12 @@ def test_aggregate_endpoint_with_anonymous_request(
     """
     commons_hostnames = app.config["COMMONS_HOSTNAMES"]
     for commons_hostname in commons_hostnames:
-        respx_mock.get(f"https://{commons_hostname}/index/index").mock(
-            return_value=httpx.Response(
+        httpx2_mock.add(
+            "GET",
+            f"https://{commons_hostname}/index/index",
+            response=httpx2.Response(
                 200, json={"records": [{"did": str(uuid.uuid4())}]}
-            )
+            ),
         )
 
     res = client.get("/aggregate/index/index")

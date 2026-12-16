@@ -1,13 +1,12 @@
 import asyncio
 import flask
-import httpx
+import httpx2
 import time
 from cdiserrors import NotFoundError, UserError
 
 from ..auth import authenticate
 from ..models import db, RefreshToken
 from ..tokens import async_get_access_token
-
 
 blueprint = flask.Blueprint("aggregate", __name__)
 
@@ -84,9 +83,11 @@ async def get_aggregate_response(endpoint):
             ]
         )
         request_info = [
-            (commons, endpoint, {"Authorization": f"Bearer {access_token}"})
-            if access_token
-            else (commons, endpoint, {})
+            (
+                (commons, endpoint, {"Authorization": f"Bearer {access_token}"})
+                if access_token
+                else (commons, endpoint, {})
+            )
             for commons, access_token in access_tokens
         ]
     else:
@@ -129,17 +130,17 @@ async def make_request(commons_hostname, endpoint, headers, parameters, filters)
     endpoint_url = f"https://{commons_hostname}{endpoint}"
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx2.AsyncClient() as client:
             endpoint_response = await client.get(
                 endpoint_url, headers=headers, params=parameters
             )
             endpoint_response.raise_for_status()
-    except httpx.RequestError as e:
+    except httpx2.RequestError as e:
         flask.current_app.logger.error(
             "Failed to get response from {}.".format(e.request.url)
         )
         return failure_indicator
-    except httpx.HTTPStatusError as e:
+    except httpx2.HTTPStatusError as e:
         flask.current_app.logger.error(
             "Status code {} returned from {}".format(
                 e.response.status_code, e.request.url

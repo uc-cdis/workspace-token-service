@@ -9,7 +9,6 @@ from cdiserrors import APIError, UserError, AuthNError, AuthZError
 from ..resources import oauth2
 from ..utils import get_oauth_client
 
-
 blueprint = flask.Blueprint("oauth2", __name__)
 
 
@@ -59,7 +58,7 @@ def get_authorization_url():
         state = state_prefix + "-" + state
     # Get the authorization URL and the random state; save the state to check
     # later, and return the URL.
-    (authorization_url, state) = client.create_authorization_url(
+    authorization_url, state = client.create_authorization_url(
         authorize_url, state=state
     )
     flask.session["state"] = state

@@ -5,11 +5,11 @@ Revises: 27833deaf81f
 Create Date: 2022-02-16 16:30:05.188696
 
 """
+
 from alembic import op
 from cryptography.fernet import Fernet
 
 from wts.utils import get_config_var
-
 
 # revision identifiers, used by Alembic.
 revision = "3417aec47fe2"
